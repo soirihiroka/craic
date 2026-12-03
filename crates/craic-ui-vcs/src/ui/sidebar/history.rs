@@ -616,7 +616,7 @@ fn adjustment_is_near_bottom(adjustment: &gtk::Adjustment) -> bool {
 struct CommitRow {
     root: gtk::Box,
     title: gtk::Label,
-    tags_box: gtk::Box,
+    tags: gtk::Label,
     avatar: adw::Avatar,
     author: gtk::Label,
     hash: gtk::Label,
@@ -636,6 +636,7 @@ fn commit_row() -> CommitRow {
     title.set_lines(1);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     title.set_width_chars(1);
+    title.set_max_width_chars(32);
     title.set_hexpand(true);
     title.set_halign(gtk::Align::Fill);
     title.set_xalign(0.0);
@@ -677,12 +678,12 @@ fn commit_row() -> CommitRow {
     stats.append(&added);
     stats.append(&deleted);
 
-    let title_spacer = gtk::Box::builder().hexpand(true).build();
-
-    let tags_box = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(4)
-        .valign(gtk::Align::Start)
+    let tags = gtk::Label::builder()
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(18)
+        .valign(gtk::Align::Center)
+        .visible(false)
+        .css_classes(["pill"])
         .build();
 
     let title_row = gtk::Box::builder()
@@ -691,8 +692,7 @@ fn commit_row() -> CommitRow {
         .hexpand(true)
         .build();
     title_row.append(&title);
-    title_row.append(&title_spacer);
-    title_row.append(&tags_box);
+    title_row.append(&tags);
     title_row.append(&stats);
 
     let metadata = gtk::Box::builder()
@@ -722,7 +722,7 @@ fn commit_row() -> CommitRow {
     CommitRow {
         root: content,
         title,
-        tags_box,
+        tags,
         avatar,
         author,
         hash,
@@ -801,7 +801,9 @@ fn bind_commit_row(row: &CommitRow, commit: &CommitItem) {
     if let Some(email) = commit.author_email() {
         widgets::fetch_avatar(&row.avatar, widgets::AvatarSource::Email(email));
     }
-    row.title.set_label(&commit.subject());
+    let subject = commit.subject();
+    row.title.set_label(&subject);
+    row.title.set_tooltip_text(Some(&subject));
     row.author.set_label(&author);
     row.hash.set_label(&commit.short_hash());
     row.time.set_label(&commit.relative_time());
@@ -809,17 +811,10 @@ fn bind_commit_row(row: &CommitRow, commit: &CommitItem) {
     row.added.set_label(&added);
     row.deleted.set_label(&deleted);
 
-    while let Some(child) = row.tags_box.first_child() {
-        row.tags_box.remove(&child);
-    }
-    for tag in commit.tags() {
-        let label = gtk::Label::builder()
-            .label(&tag)
-            .valign(gtk::Align::Center)
-            .build();
-        label.add_css_class("pill");
-        row.tags_box.append(&label);
-    }
+    let tags = commit.tags();
+    row.tags.set_label(&tags.join(" · "));
+    row.tags.set_tooltip_text(Some(&tags.join("\n")));
+    row.tags.set_visible(!tags.is_empty());
 }
 
 glib::wrapper! {
