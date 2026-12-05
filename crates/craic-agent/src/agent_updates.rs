@@ -76,6 +76,37 @@ craic_find_codex_brew() {
 }
 "#;
 
+const CODEX_UPDATE_FUNCTIONS: &str = r#"craic_update_codex() {
+    if craic_brew=$(craic_find_codex_brew 2>/dev/null); then
+        "$craic_brew" upgrade --cask codex
+    else
+        codex update
+    fi
+}
+
+craic_offer_codex_daemon_restart() {
+    codex app-server daemon restart --help >/dev/null 2>&1 || return 0
+    printf '\n%s\n' 'If Codex has trouble reconnecting, run: codex app-server daemon restart'
+    if [ ! -t 0 ]; then
+        return 0
+    fi
+    printf '%s\n' 'Restarting the daemon may interrupt active Codex work.'
+    printf '%s' 'Restart the Codex daemon now? [y/N] '
+    if ! IFS= read -r craic_restart; then
+        return 0
+    fi
+    case "$craic_restart" in
+        y|Y|[yY][eE][sS])
+            if codex app-server daemon restart; then
+                printf '%s\n' 'Codex daemon restarted.'
+            else
+                printf '%s\n' 'Codex daemon restart failed. See the output above for details.'
+            fi
+            ;;
+    esac
+}
+"#;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GrokUpdate {
@@ -240,26 +271,20 @@ pub fn update_command(
     let mut script = String::from("craic_update_status=0\n");
     if updates.iter().any(|update| update.program == "codex") {
         script.push_str(FIND_CODEX_HOMEBREW);
-        script.push_str(
-            r#"craic_update_codex() {
-    if craic_brew=$(craic_find_codex_brew 2>/dev/null); then
-        "$craic_brew" upgrade --cask codex
-    else
-        codex update
-    fi
-}
-"#,
-        );
+        script.push_str(CODEX_UPDATE_FUNCTIONS);
     }
     for update in updates {
-        let command = if update.program == "codex" {
-            "craic_update_codex".to_owned()
+        let (command, after_update) = if update.program == "codex" {
+            (
+                "craic_update_codex".to_owned(),
+                "\n    craic_offer_codex_daemon_restart",
+            )
         } else {
-            format!("{} {}", update.program, update.update_argument)
+            (format!("{} {}", update.program, update.update_argument), "")
         };
         // Only fixed provider names and subcommands enter this script.
         script.push_str(&format!(
-            "printf '\\n%s\\n' 'Updating {0}…'\nif {command}; then printf '%s\\n' '{0} updated.'; else craic_update_status=1; printf '%s\\n' '{0} update failed.'; fi\n",
+            "printf '\\n%s\\n' 'Updating {0}…'\nif {command}; then\n    printf '%s\\n' '{0} updated.'{after_update}\nelse\n    craic_update_status=1\n    printf '%s\\n' '{0} update failed.'\nfi\n",
             update.label,
         ));
     }
