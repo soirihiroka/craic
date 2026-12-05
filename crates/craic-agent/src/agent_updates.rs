@@ -55,6 +55,27 @@ const PROVIDERS: [Provider; 4] = [
     },
 ];
 
+const CODEX_HOMEBREW_URL: &str = "https://formulae.brew.sh/api/cask/codex.json";
+const CODEX_HOMEBREW_MARKER: &str = "craic-codex-install=homebrew";
+// Match the Codex executable on this workspace's PATH to its owning caskroom.
+// A machine can have a Codex cask installed while using an npm installation.
+const FIND_CODEX_HOMEBREW: &str = r#"
+craic_find_codex_brew() {
+    craic_codex_path=$(command -v codex) || return 1
+    craic_brew=${craic_codex_path%/*}/brew
+    if [ ! -x "$craic_brew" ]; then
+        craic_brew=$(command -v brew) || return 1
+    fi
+    craic_codex_target=$(realpath "$craic_codex_path") || return 1
+    craic_caskroom=$("$craic_brew" --caskroom) || return 1
+    craic_caskroom=$(realpath "$craic_caskroom") || return 1
+    case "$craic_codex_target" in
+        "$craic_caskroom"/codex/*) printf '%s\n' "$craic_brew" ;;
+        *) return 1 ;;
+    esac
+}
+"#;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GrokUpdate {
@@ -126,17 +147,19 @@ async fn check_provider(
         "command -v {0} >/dev/null 2>&1 || exit 127\nAGY_CLI_DISABLE_AUTO_UPDATE=true {0} {arguments}",
         provider.program,
     );
-    let output = tokio::time::timeout(
-        Duration::from_secs(20),
-        shell.run_script(ShellRunRequest::new(
-            "check-provider-update",
-            workspace.root.clone(),
-            script,
-        )),
-    )
-    .await
-    .map_err(|_| "Version check timed out.".to_string())?
-    .map_err(|error| error.to_string())??;
+    let request = if provider.program == "codex" {
+        ShellRunRequest::new("check-provider-update", workspace.root.clone(), "sh -s").stdin(
+            format!(
+                "{FIND_CODEX_HOMEBREW}\nif craic_find_codex_brew >/dev/null 2>&1; then printf '%s\\n' '{CODEX_HOMEBREW_MARKER}'; fi\n{script}"
+            ),
+        )
+    } else {
+        ShellRunRequest::new("check-provider-update", workspace.root.clone(), script)
+    };
+    let output = tokio::time::timeout(Duration::from_secs(20), shell.run_script(request))
+        .await
+        .map_err(|_| "Version check timed out.".to_string())?
+        .map_err(|error| error.to_string())??;
     if output.status_code == Some(127) {
         return Ok(None);
     }
@@ -165,8 +188,15 @@ async fn check_provider(
             .split_whitespace()
             .find_map(|word| Version::parse(word.trim_start_matches('v')).ok())
             .ok_or_else(|| "Provider returned no version.".to_string())?;
+        let latest_url = if provider.program == "codex"
+            && stdout.lines().any(|line| line == CODEX_HOMEBREW_MARKER)
+        {
+            CODEX_HOMEBREW_URL
+        } else {
+            provider.latest_url
+        };
         let response = client
-            .get(provider.latest_url)
+            .get(latest_url)
             .send()
             .await
             .map_err(|error| error.to_string())?
@@ -208,12 +238,29 @@ pub fn update_command(
         return Err("No provider updates are available.".to_string());
     }
     let mut script = String::from("craic_update_status=0\n");
+    if updates.iter().any(|update| update.program == "codex") {
+        script.push_str(FIND_CODEX_HOMEBREW);
+        script.push_str(
+            r#"craic_update_codex() {
+    if craic_brew=$(craic_find_codex_brew 2>/dev/null); then
+        "$craic_brew" upgrade --cask codex
+    else
+        codex update
+    fi
+}
+"#,
+        );
+    }
     for update in updates {
-        // Only fixed provider names and subcommands enter this script. Native
-        // updaters retain their package-manager detection and interactive prompts.
+        let command = if update.program == "codex" {
+            "craic_update_codex".to_owned()
+        } else {
+            format!("{} {}", update.program, update.update_argument)
+        };
+        // Only fixed provider names and subcommands enter this script.
         script.push_str(&format!(
-            "printf '\\n%s\\n' 'Updating {}…'\nif {} {}; then printf '%s\\n' '{} updated.'; else craic_update_status=1; printf '%s\\n' '{} update failed.'; fi\n",
-            update.label, update.program, update.update_argument, update.label, update.label,
+            "printf '\\n%s\\n' 'Updating {0}…'\nif {command}; then printf '%s\\n' '{0} updated.'; else craic_update_status=1; printf '%s\\n' '{0} update failed.'; fi\n",
+            update.label,
         ));
     }
     script.push_str("exit \"$craic_update_status\"\n");
