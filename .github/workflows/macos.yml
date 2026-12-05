@@ -39,15 +39,19 @@ jobs:
           rustup component add rustfmt
           brew install llvm
 
-      - name: Cache Cargo downloads
-        uses: actions/cache@v6
+      - name: Fingerprint the macOS build environment
+        id: native-toolchain
+        run: |
+          fingerprint=$({ xcodebuild -version && xcrun --show-sdk-path && xcrun --show-sdk-build-version && brew list --versions llvm; } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-macos-${{ runner.arch }}-
+          key: macos-26-${{ steps.native-toolchain.outputs.fingerprint }}-${{ hashFiles('Makefile') }}
+          env-vars: MACOSX_DEPLOYMENT_TARGET
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Check Rust
         run: |

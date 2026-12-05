@@ -45,15 +45,18 @@ jobs:
       - name: Install build dependencies
         run: dnf builddep -y packaging/craic.spec
 
-      - name: Cache Cargo downloads
-        uses: actions/cache@v6
+      - name: Fingerprint the Fedora build environment
+        id: native-toolchain
+        run: |
+          fingerprint=$(rpm -qa | LC_ALL=C sort | sha256sum | cut -d ' ' -f 1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo dependencies and build outputs
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-fedora-44-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-fedora-44-
+          key: fedora-44-${{ steps.native-toolchain.outputs.fingerprint }}-${{ hashFiles('packaging/craic.spec') }}
+          cache-bin: false
+          save-if: ${{ github.event_name != 'pull_request' }}
 
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
