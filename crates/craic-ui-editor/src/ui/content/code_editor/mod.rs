@@ -86,7 +86,12 @@ impl CodeEditor {
         let view = Viewport::new(state);
         let content = gtk::Box::new(Orientation::Horizontal, 0);
         content.set_vexpand(true);
-        content.append(&view);
+        let overlay = gtk::Overlay::builder().hexpand(true).vexpand(true).build();
+        overlay.set_child(Some(&view));
+        let marker = gtk::DrawingArea::new();
+        marker.set_can_target(false);
+        overlay.add_overlay(&marker);
+        content.append(&overlay);
         let scrollbar = gtk::Scrollbar::new(Orientation::Vertical, Some(&adjustment));
         content.append(&scrollbar);
         adjustment.connect_value_changed({
@@ -106,7 +111,7 @@ impl CodeEditor {
         search::install(&view, &root);
         root.append(&search_panel.widget());
         root.append(&content);
-        input::install(&view);
+        input::install(&view, &marker);
         let editor = Self { root, view };
         editor.set_document(language, text);
         editor

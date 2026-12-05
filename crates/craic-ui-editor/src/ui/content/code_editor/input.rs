@@ -1,9 +1,18 @@
 use super::*;
 use craic_render_skia::{DragSelection, selected_editor_text};
 use craic_ui_code::Motion;
+use craic_ui_core::ui::canvas_scroll;
 use gtk::{gdk, gio};
 
-pub(super) fn install(view: &Viewport) {
+#[derive(Clone, Copy)]
+struct SelectionDrag {
+    selection: DragSelection<usize>,
+    revision: u64,
+    pointer: Option<(f64, f64)>,
+}
+
+pub(super) fn install(view: &Viewport, marker: &gtk::DrawingArea) {
+    let drag = Rc::new(Cell::new(None::<SelectionDrag>));
     let im = gtk::IMMulticontext::new();
     im.set_client_widget(Some(view));
     let keys = gtk::EventControllerKey::new();
@@ -119,7 +128,9 @@ pub(super) fn install(view: &Viewport) {
     });
     focus.connect_leave({
         let view = view.downgrade();
+        let drag = Rc::clone(&drag);
         move |_| {
+            drag.set(None);
             if let Some(view) = view.upgrade() {
                 let mut editor = view.state().editor.borrow_mut();
                 editor.marked_text.clear();
@@ -149,7 +160,7 @@ pub(super) fn install(view: &Viewport) {
     });
     view.add_controller(scroll);
 
-    let drag = Rc::new(Cell::new(None::<DragSelection<usize>>));
+    install_middle_autoscroll(view, marker, &drag);
     let click = gtk::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
     click.connect_pressed({
@@ -169,7 +180,11 @@ pub(super) fn install(view: &Viewport) {
             let extend = gesture
                 .current_event_state()
                 .contains(gdk::ModifierType::SHIFT_MASK);
-            drag.set(Some(editor.start_drag(x, y, count, extend)));
+            drag.set(Some(SelectionDrag {
+                selection: editor.start_drag(x, y, count, extend),
+                revision: view.state().revision.get(),
+                pointer: None,
+            }));
             drop(editor);
             view.refresh();
         }
@@ -179,16 +194,62 @@ pub(super) fn install(view: &Viewport) {
     view.add_controller(click.clone());
     view.add_controller(selection_drag.clone());
     selection_drag.group_with(&click);
+    selection_drag.connect_drag_end({
+        let drag = Rc::clone(&drag);
+        move |_, _, _| drag.set(None)
+    });
+    selection_drag.connect_cancel({
+        let drag = Rc::clone(&drag);
+        move |_, _| drag.set(None)
+    });
+    view.connect_unmap({
+        let drag = Rc::clone(&drag);
+        move |_| drag.set(None)
+    });
     selection_drag.connect_drag_update({
         let view = view.downgrade();
+        let ticking = Rc::new(Cell::new(false));
         move |gesture, dx, dy| {
-            let (Some(view), Some(drag), Some((x, y))) =
+            let (Some(view), Some(mut active), Some((x, y))) =
                 (view.upgrade(), drag.get(), gesture.start_point())
             else {
                 return;
             };
+            if active.revision != view.state().revision.get() {
+                drag.set(None);
+                return;
+            }
             let (x, y) = (x + dx, y + dy);
-            view.state().editor.borrow_mut().drag_to(drag, x, y);
+            let scrolled = view
+                .state()
+                .editor
+                .borrow_mut()
+                .drag_to(active.selection, x, y);
+            active.pointer = scrolled.then_some((x, y));
+            drag.set(Some(active));
+            if scrolled && !ticking.replace(true) {
+                log::debug!("GTK code editor selection drag started autoscrolling");
+                let drag = Rc::clone(&drag);
+                let ticking = Rc::clone(&ticking);
+                view.add_tick_callback(move |view, _| {
+                    if let Some(active) = drag.get()
+                        && let Some((x, y)) = active.pointer
+                        && active.revision == view.state().revision.get()
+                    {
+                        let scrolled =
+                            view.state()
+                                .editor
+                                .borrow_mut()
+                                .drag_to(active.selection, x, y);
+                        view.refresh();
+                        if scrolled {
+                            return glib::ControlFlow::Continue;
+                        }
+                    }
+                    ticking.set(false);
+                    glib::ControlFlow::Break
+                });
+            }
             view.refresh();
         }
     });
@@ -214,6 +275,82 @@ pub(super) fn install(view: &Viewport) {
         };
         drop(editor);
         super::diagnostics::tooltip(view.state(), offset, tooltip)
+    });
+}
+
+fn install_middle_autoscroll(
+    view: &Viewport,
+    marker: &gtk::DrawingArea,
+    drag: &Rc<Cell<Option<SelectionDrag>>>,
+) {
+    let autoscroll = Rc::new(canvas_scroll::MiddleAutoscroll::new());
+    let axes = canvas_scroll::AutoscrollAxes::Vertical;
+    let redraw_marker = {
+        let marker = marker.downgrade();
+        move || {
+            if let Some(marker) = marker.upgrade() {
+                marker.queue_draw();
+            }
+        }
+    };
+    canvas_scroll::install_middle_autoscroll_marker(marker, &autoscroll, axes);
+    canvas_scroll::install_middle_autoscroll(
+        view,
+        &autoscroll,
+        axes,
+        "GTK code editor",
+        {
+            let view = view.downgrade();
+            move || {
+                view.upgrade().is_some_and(|view| {
+                    let adjustment = &view.state().adjustment;
+                    view.is_mapped() && adjustment.upper() > adjustment.page_size()
+                })
+            }
+        },
+        {
+            let view = view.downgrade();
+            move |state| {
+                if let Some(view) = view.upgrade() {
+                    let adjustment = &view.state().adjustment;
+                    let current = adjustment.value();
+                    let delta =
+                        canvas_scroll::middle_autoscroll_delta(state.pointer.y - state.origin.y);
+                    let next =
+                        (current + delta).clamp(0.0, adjustment.upper() - adjustment.page_size());
+                    if next != current {
+                        view.scroll(0.0, next - current);
+                    }
+                }
+            }
+        },
+        {
+            let view = view.downgrade();
+            let drag = Rc::clone(drag);
+            move || {
+                drag.set(None);
+                if let Some(view) = view.upgrade() {
+                    view.state().editor.borrow_mut().clear_completion();
+                    view.queue_draw();
+                }
+            }
+        },
+        || {},
+        {
+            let view = view.downgrade();
+            move |cursor| {
+                if let Some(view) = view.upgrade() {
+                    view.set_cursor_from_name(cursor.or(Some("text")));
+                }
+            }
+        },
+        redraw_marker.clone(),
+    );
+    view.connect_unmap(move |view| {
+        if autoscroll.stop() {
+            view.set_cursor_from_name(Some("text"));
+            redraw_marker();
+        }
     });
 }
 
