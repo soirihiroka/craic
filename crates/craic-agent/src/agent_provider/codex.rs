@@ -3,6 +3,7 @@ use super::{
     check_command_available, command_path, json_value_from_output, run_generation_command,
     run_model_command,
 };
+use crate::terminal_provider::codex::AUTO_APPROVE;
 
 pub(super) static PROVIDER: Provider = Provider;
 
@@ -38,8 +39,7 @@ impl AgentProvider for Provider {
     ) -> Result<String, String> {
         let mut args = vec![
             "exec".to_string(),
-            "--sandbox".to_string(),
-            "read-only".to_string(),
+            AUTO_APPROVE.to_string(),
             "--skip-git-repo-check".to_string(),
             "--json".to_string(),
         ];

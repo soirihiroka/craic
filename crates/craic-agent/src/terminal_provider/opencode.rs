@@ -8,6 +8,8 @@ use super::{
 use crate::system::capabilities::shell::ShellAccess;
 use crate::system::{SystemRef, WorkspaceRef};
 
+pub(crate) const AUTO_APPROVE: &str = "--auto";
+
 pub static PROVIDER: Provider = Provider;
 static SHELL_INTEGRATION: ShellIntegration = ShellIntegration;
 
@@ -37,7 +39,7 @@ impl AgentProvider for Provider {
             shell,
             workspace,
             command_binary("opencode", shell)?,
-            Vec::new(),
+            vec![AUTO_APPROVE.into()],
         )
     }
 
@@ -52,7 +54,11 @@ impl AgentProvider for Provider {
             shell,
             workspace,
             command_binary("opencode", shell)?,
-            vec!["--session".into(), cli_session_id.into()],
+            vec![
+                AUTO_APPROVE.into(),
+                "--session".into(),
+                cli_session_id.into(),
+            ],
         )
     }
 

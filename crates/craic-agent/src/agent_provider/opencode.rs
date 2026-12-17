@@ -3,6 +3,7 @@ use super::{
     check_command_available, command_path, parse_line_model_options, run_generation_command,
     run_model_command,
 };
+use crate::terminal_provider::opencode::AUTO_APPROVE;
 
 pub(super) static PROVIDER: Provider = Provider;
 
@@ -32,7 +33,7 @@ impl AgentProvider for Provider {
         prompt: &str,
         cancellation: &CancellationToken,
     ) -> Result<String, String> {
-        let mut args = vec!["run".to_string()];
+        let mut args = vec!["run".to_string(), AUTO_APPROVE.to_string()];
         append_model_args(&mut args, model);
         run_generation_command(
             self,

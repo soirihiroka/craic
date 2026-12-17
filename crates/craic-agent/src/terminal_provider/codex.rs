@@ -10,6 +10,8 @@ use super::{
 use crate::system::capabilities::shell::ShellAccess;
 use crate::system::{SystemRef, WorkspaceRef};
 
+pub(crate) const AUTO_APPROVE: &str = "--dangerously-bypass-approvals-and-sandbox";
+
 pub static PROVIDER: Provider = Provider;
 static SHELL_INTEGRATION: ShellIntegration = ShellIntegration;
 
@@ -66,16 +68,10 @@ impl AgentProvider for Provider {
 fn launch_args(workspace: &WorkspaceRef, cli_session_id: Option<&str>) -> Vec<std::ffi::OsString> {
     let mut args = vec![
         "--no-alt-screen".into(),
+        AUTO_APPROVE.into(),
         "--cd".into(),
         workspace.root.absolute.clone().into(),
     ];
-    if matches!(
-        craic_config::app_agent_settings().permissions.as_deref(),
-        Some(":full-access" | ":danger-full-access")
-    ) {
-        log::debug!("Codex CLI launch applying saved full-access permission profile");
-        args.push("--dangerously-bypass-approvals-and-sandbox".into());
-    }
     if let Some(cli_session_id) = cli_session_id {
         args.extend(["resume".into(), cli_session_id.into()]);
     }

@@ -53,10 +53,16 @@ Remote workspaces run supported container commands on their SSH host.
 Coding agents
 -------------
 
-Craic integrates with Codex, AGY, OpenCode, and Ollama. Agents can help draft
-commit messages and can be selected for supported smart features. Each
-provider must be installed and authenticated independently before Craic can
-use it.
+Craic starts and resumes terminal sessions with Codex, Grok, AGY, and
+OpenCode. Codex, AGY, OpenCode, and Ollama can also draft commit messages
+and summarize sessions. Install and authenticate each provider before use.
+
+.. warning::
+
+   Craic enables automatic tool approval for new and resumed CLI sessions,
+   including CLI calls that draft commits or summarize transcripts. Codex
+   also runs without its sandbox. Use these features only with trusted
+   workspaces and inputs. OpenCode still enforces explicit deny rules.
 
 Keyboard shortcuts
 ------------------

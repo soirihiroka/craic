@@ -7,6 +7,8 @@ use crate::agent_status::AgentActiveState;
 use crate::system::capabilities::shell::ShellAccess;
 use crate::system::{SystemRef, WorkspaceRef};
 
+const AUTO_APPROVE: &str = "--always-approve";
+
 pub static PROVIDER: Provider = Provider;
 static SHELL_INTEGRATION: ShellIntegration = ShellIntegration;
 pub struct Provider;
@@ -32,7 +34,7 @@ impl AgentProvider for Provider {
             shell,
             workspace,
             command_binary("grok", shell)?,
-            vec!["--no-alt-screen".into()],
+            vec!["--no-alt-screen".into(), AUTO_APPROVE.into()],
         )
     }
     fn restore_command(
@@ -48,6 +50,7 @@ impl AgentProvider for Provider {
             command_binary("grok", shell)?,
             vec![
                 "--no-alt-screen".into(),
+                AUTO_APPROVE.into(),
                 "--resume".into(),
                 cli_session_id.into(),
             ],
