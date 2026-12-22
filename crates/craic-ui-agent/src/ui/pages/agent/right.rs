@@ -55,6 +55,7 @@ type FocusHandlers = Rc<RefCell<Vec<Box<dyn Fn(bool)>>>>;
 struct AgentSession {
     id: u64,
     session_uuid: String,
+    started_at_ms: i64,
     provider: &'static dyn AgentProvider,
     root: gtk::Overlay,
     terminal: GtkTerminal,
@@ -229,7 +230,9 @@ fn close_confirmation_state(session: &AgentSession) -> Option<AgentActiveState> 
     match session.state.get() {
         TerminalSessionState::Starting => Some(session.active_state.get()),
         TerminalSessionState::Running => {
-            let state = if session.active_state.get() == AgentActiveState::NewChat {
+            let state = if session.active_state.get() == AgentActiveState::NewChat
+                && session.local_history_id.get().is_none()
+            {
                 AgentActiveState::NewChat
             } else {
                 agent_shell_integration::active_state(
@@ -394,7 +397,9 @@ fn loaded_history_session_status(session: &AgentSession) -> LoadedHistorySession
     let active_state = match terminal_state {
         TerminalSessionState::Starting => Some(session.active_state.get()),
         TerminalSessionState::Running => {
-            let state = if session.active_state.get() == AgentActiveState::NewChat {
+            let state = if session.active_state.get() == AgentActiveState::NewChat
+                && session.local_history_id.get().is_none()
+            {
                 AgentActiveState::NewChat
             } else {
                 agent_shell_integration::active_state(
@@ -684,7 +689,9 @@ fn session_state_for_poll(
     match terminal_state {
         TerminalSessionState::Starting => AgentSessionState::Active(session.active_state.get()),
         TerminalSessionState::Running => {
-            if session.active_state.get() == AgentActiveState::NewChat {
+            if session.active_state.get() == AgentActiveState::NewChat
+                && session.local_history_id.get().is_none()
+            {
                 AgentSessionState::Active(AgentActiveState::NewChat)
             } else {
                 AgentSessionState::Active(agent_shell_integration::active_state(

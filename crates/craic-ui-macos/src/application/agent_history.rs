@@ -117,12 +117,35 @@ impl AppDelegate {
             tags.clone(),
             agents.history_limit.get(),
         ));
+        let live = self
+            .ivars()
+            .terminal_sessions
+            .borrow()
+            .iter()
+            .filter_map(|session| {
+                let provider = session.agent_provider?;
+                if session.agent_history_id.is_none() && !session.view.is_active() {
+                    return None;
+                }
+                Some(craic_agent::agent_history::LiveSession {
+                    id: session.id as u64,
+                    provider_id: provider.provider_id(),
+                    history_id: session.agent_history_id,
+                    started_at_ms: session.agent_started_at_ms,
+                    window_title: session.view.window_title(),
+                    prompt_title: session
+                        .agent_title_locked
+                        .then(|| session.title_label.clone()),
+                })
+            })
+            .collect();
         let result = commands.try_send(NativeAgentCommand::LoadHistory {
             identity: identity.clone(),
             request_id,
             workspace,
             query,
             tags,
+            live,
             limit: agents.history_limit.get().saturating_add(1),
             cancellation,
         });
@@ -176,9 +199,11 @@ impl AppDelegate {
         match result {
             Ok(NativeCliHistoryResult {
                 mut rows,
+                links,
                 tags,
                 warnings,
             }) => {
+                self.link_native_agent_sessions(&links);
                 agents
                     .history_has_more
                     .set(rows.len() > agents.history_limit.get());
@@ -234,6 +259,41 @@ impl AppDelegate {
         self.layout_sidebar();
         if refresh_pending {
             self.request_native_cli_history(false);
+        }
+    }
+
+    fn link_native_agent_sessions(
+        &self,
+        links: &HashMap<u64, craic_agent::agent_history::AgentSessionRow>,
+    ) {
+        let mut sessions = self.ivars().terminal_sessions.borrow_mut();
+        let claimed = sessions
+            .iter()
+            .filter_map(|s| s.agent_history_id)
+            .collect::<HashSet<_>>();
+        for session in sessions.iter_mut() {
+            let Some(row) = links.get(&(session.id as u64)) else {
+                continue;
+            };
+            if session.agent_history_id.is_none() {
+                // Another tab may have resumed the row during the background read.
+                if claimed.contains(&row.id) || !session.view.is_active() {
+                    continue;
+                }
+                log::debug!(
+                    "linked native agent terminal session={} provider={} local_id={}",
+                    session.id,
+                    row.provider_id,
+                    row.id
+                );
+                session.agent_history_id = Some(row.id);
+                session.agent_title_locked = true;
+            }
+            session.agent_last_seen_ms = row.last_seen_at_ms;
+            if session.title_label != row.title {
+                session.title_label.clone_from(&row.title);
+                session.title.setTitle(&NSString::from_str(&row.title));
+            }
         }
     }
 

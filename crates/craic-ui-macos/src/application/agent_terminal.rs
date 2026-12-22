@@ -256,13 +256,12 @@ impl AppDelegate {
                     changed = true;
                 }
                 if cursor_row >= 500
+                    && session.agent_history_id.is_some()
                     && !session.agent_summary_requested
                     && !session.agent_summary_in_flight
                 {
                     session.agent_summary_requested = true;
-                    if session.agent_history_id.is_some() {
-                        summaries.push(session.id);
-                    }
+                    summaries.push(session.id);
                 }
             }
         }

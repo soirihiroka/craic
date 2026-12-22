@@ -37,7 +37,7 @@ fn maybe_start_smart_summary(
     session: &AgentSession,
     history_callback: &Rc<RefCell<Option<Rc<dyn Fn()>>>>,
 ) {
-    if session.state.get() != TerminalSessionState::Running {
+    if session.state.get() != TerminalSessionState::Running || session.local_history_id.get().is_none() {
         return;
     }
 
@@ -65,9 +65,6 @@ fn start_smart_summary(
     }
 
     let local_id = session.local_history_id.get().ok_or_else(|| {
-        if mode == SmartSummaryMode::Automatic {
-            session.summary_requested.set(true);
-        }
         "Open this conversation from provider history before generating a summary.".to_string()
     })?;
 

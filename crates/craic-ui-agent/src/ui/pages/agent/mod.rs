@@ -58,7 +58,7 @@ impl AgentPage {
         log::info!("agent page initialization started");
         let chat = Rc::new(AgentChat::new(self.ctx.clone()));
         let state = AgentPageState {
-            list: AgentList::new(self.ctx.clone()),
+            list: AgentList::new(self.ctx.clone(), Rc::downgrade(&chat)),
             chat,
         };
         let workspace = self.ctx.workspace_ref();

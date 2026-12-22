@@ -177,7 +177,67 @@ impl AgentChat {
         );
     }
 
+    pub fn live_sessions(&self) -> Vec<agent_history::LiveSession> {
+        self.sessions
+            .borrow()
+            .iter()
+            .filter(|session| {
+                session.local_history_id.get().is_some()
+                    || session.state.get() == TerminalSessionState::Running
+            })
+            .map(|session| agent_history::LiveSession {
+                id: session.id,
+                provider_id: session.provider.provider_id(),
+                history_id: session.local_history_id.get(),
+                started_at_ms: session.started_at_ms,
+                window_title: session.terminal.title().unwrap_or_default(),
+                prompt_title: session
+                    .title_locked
+                    .get()
+                    .then(|| session.label.text().to_string()),
+            })
+            .collect()
+    }
+
+    pub fn apply_history_links(&self, links: &mut std::collections::HashMap<u64, AgentSessionRow>) {
+        let mut sessions = self.sessions.borrow_mut();
+        let claimed = sessions
+            .iter()
+            .filter_map(|s| s.local_history_id.get())
+            .collect::<std::collections::HashSet<_>>();
+        for session in sessions.iter_mut() {
+            let Some(row) = links.get(&session.id) else {
+                continue;
+            };
+            if session.local_history_id.get().is_none() {
+                if claimed.contains(&row.id) || session.state.get() != TerminalSessionState::Running
+                {
+                    links.remove(&session.id);
+                    continue;
+                }
+                log::debug!(
+                    "linked agent terminal session={} provider={} local_id={}",
+                    session.id,
+                    row.provider_id,
+                    row.id
+                );
+                session.local_history_id.set(Some(row.id));
+                session.session_uuid.clone_from(&row.session_uuid);
+                session.title_locked.set(true);
+            }
+            if session.state.get() == TerminalSessionState::Running
+                && session.label.text().as_str() != row.title
+            {
+                session.label.set_label(&row.title);
+            }
+        }
+    }
+
     pub fn restore_session(&self, row: &AgentSessionRow) -> Result<u64, String> {
+        if let Some(session) = session_by_local_history_id(&self.sessions, row.id) {
+            self.show_session(session.id);
+            return Ok(session.id);
+        }
         if !row.restore_state.is_restorable() {
             log::info!(
                 "agent history restore ignored local_id={} provider={} restore_state={}",
@@ -206,17 +266,7 @@ impl AgentChat {
             cli_session_id,
         )?;
         let session_id = history_session_id(row.id)?;
-        if let Some(active_session) = session_by_id(&self.sessions, session_id) {
-            if active_session.local_history_id.get() == Some(row.id) {
-                self.show_session(session_id);
-                log::info!(
-                    "agent history restore focused already-active session local_id={} session_id={}",
-                    row.id,
-                    session_id
-                );
-                return Ok(session_id);
-            }
-
+        if session_by_id(&self.sessions, session_id).is_some() {
             log::warn!(
                 "agent history restore blocked by active session id collision local_id={} session_id={}",
                 row.id,
@@ -790,6 +840,7 @@ impl AgentChat {
             &self.title_callback,
             &self.history_callback,
         );
+        let started_at_ms = agent_history::unix_now_ms();
         if let Err(err) = spawn_command(
             &terminal,
             command,
@@ -807,6 +858,7 @@ impl AgentChat {
         let session = AgentSession {
             id: session_id,
             session_uuid: session_uuid.to_string(),
+            started_at_ms,
             provider,
             root,
             terminal,

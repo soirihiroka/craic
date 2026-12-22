@@ -136,6 +136,7 @@ fn agy_prompt_is_ui_control(prompt: &str) -> bool {
     lower.is_empty()
         || lower.starts_with('/')
         || lower.contains("(current)")
+        || lower == "auto mode: edits & safe commands auto-approved (shift+tab to cycle)"
         || lower.starts_with("project")
         || lower.starts_with("shared with antigravity")
         || lower.starts_with("global")

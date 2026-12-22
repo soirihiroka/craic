@@ -1,5 +1,5 @@
 impl AgentList {
-    pub fn new(ctx: super::PageContext) -> Rc<Self> {
+    pub fn new(ctx: super::PageContext, chat: std::rc::Weak<super::AgentChat>) -> Rc<Self> {
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::Single);
         list.add_css_class("navigation-sidebar");
@@ -159,6 +159,7 @@ impl AgentList {
         let agent_list = Rc::new(Self {
             root,
             ctx,
+            chat,
             codex_history: Arc::new(Mutex::new(None)),
             history_status,
             history_loading_label,
@@ -313,6 +314,7 @@ impl AgentList {
             return;
         };
 
+        let live = self.chat.upgrade().map(|chat| chat.live_sessions()).unwrap_or_default();
         let workspace_key = workspace.key().to_string();
         let search_query = self.search_query.borrow().clone();
         let selected_tags = sorted_tags(&self.selected_tags.borrow());
@@ -397,22 +399,25 @@ impl AgentList {
                     loaded_limit.saturating_add(1),
                     Some(&search_query),
                     &selected_tags,
+                    &live,
                     codex.as_ref().map(Option::as_ref).map_err(Clone::clone),
                     grok.as_ref().map(Option::as_ref).map_err(Clone::clone),
                 );
-                let (rows, tags, warnings) = match result {
+                let (rows, links, tags, warnings) = match result {
                     Ok(history) => (
                         Ok(history.rows),
+                        history.links,
                         load_tags.then_some(history.tags),
                         history.warnings,
                     ),
-                    Err(error) => (Err(error), None, Vec::new()),
+                    Err(error) => (Err(error), HashMap::new(), None, Vec::new()),
                 };
                 let _ = sender.send(AgentHistoryLoad {
                     workspace_key,
                     search_query,
                     selected_tags,
                     loaded_limit,
+                    links,
                     rows,
                     tags,
                     warnings,
@@ -499,13 +504,15 @@ impl AgentList {
                     rows.truncate(load.loaded_limit);
                 }
                 self.has_more.set(has_more);
-                for active in self.active_sessions.borrow_mut().iter_mut() {
-                    if let Some(row) = rows
-                        .iter()
-                        .find(|row| Some(row.id) == active.local_history_id)
-                    {
-                        active.title = row.title.clone();
-                        active.last_seen_at_ms = row.last_seen_at_ms;
+                if let Some(chat) = self.chat.upgrade() {
+                    let mut links = load.links;
+                    chat.apply_history_links(&mut links);
+                    for active in self.active_sessions.borrow_mut().iter_mut() {
+                        if let Some(row) = links.get(&active.session_id) {
+                            active.local_history_id = Some(row.id);
+                            active.title.clone_from(&row.title);
+                            active.last_seen_at_ms = row.last_seen_at_ms;
+                        }
                     }
                 }
                 self.history_rows.replace(rows);

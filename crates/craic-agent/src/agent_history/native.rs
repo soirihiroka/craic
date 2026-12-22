@@ -15,19 +15,25 @@ struct NativeSession {
     updated_at_ms: i64,
 }
 
+mod matching;
+pub use matching::LiveSession;
+
+#[derive(Debug, Default)]
 pub struct NativeHistory {
+    pub links: HashMap<u64, AgentSessionRow>,
     pub rows: Vec<AgentSessionRow>,
     pub tags: Vec<WorkspaceTag>,
     pub warnings: Vec<String>,
 }
 
 /// Provider history is authoritative. Local rows only attach summaries and tags
-/// to an exact provider/session ID; terminal titles are never used as identity.
+/// to an exact provider/session ID. Live terminal links are kept in memory.
 pub fn list_native_sessions(
     workspace: &WorkspaceKey,
     limit: usize,
     title_query: Option<&str>,
     tag_filters: &[String],
+    live: &[LiveSession],
     codex: Result<Option<&CodexHistoryReader>, String>,
     grok: Result<Option<&GrokHistoryReader>, String>,
 ) -> Result<NativeHistory, String> {
@@ -152,6 +158,8 @@ pub fn list_native_sessions(
                 .and_then(|metadata| metadata.get("hidden").and_then(Value::as_bool))
                 .unwrap_or(false)
     });
+    // A search or page boundary must not make an ambiguous title look unique.
+    let links = matching::match_live_sessions(&rows, live);
     native_ids = rows.iter().map(|row| row.id).collect();
     let mut tag_counts = HashMap::<String, usize>::new();
     let mut tags_by_id = HashMap::<i64, Vec<String>>::new();
@@ -202,6 +210,7 @@ pub fn list_native_sessions(
             .then_with(|| a.tag.cmp(&b.tag))
     });
     Ok(NativeHistory {
+        links,
         rows,
         tags,
         warnings,

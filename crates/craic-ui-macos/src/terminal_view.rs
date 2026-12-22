@@ -848,11 +848,15 @@ impl TerminalMetalView {
             })
     }
 
+    pub fn window_title(&self) -> String {
+        self.ivars().title.borrow().clone()
+    }
+
     pub fn agent_content(&self) -> Option<(String, String, String, usize)> {
         let session = self.ivars().session.borrow();
         let session = session.as_ref()?;
         Some((
-            self.ivars().title.borrow().clone(),
+            self.window_title(),
             session.text_before_cursor(1000),
             session.recent_text(1000),
             session.cursor_row(),

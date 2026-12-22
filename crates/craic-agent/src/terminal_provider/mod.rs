@@ -194,7 +194,7 @@ fn looks_like_model_status_title(title: &str) -> bool {
         })
 }
 
-fn is_spinner_frame(ch: char) -> bool {
+pub(crate) fn is_spinner_frame(ch: char) -> bool {
     matches!(
         ch,
         '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏'

@@ -578,6 +578,7 @@ impl AppDelegate {
             strip.addSubview(&tab);
         }
         stack.addSubview(&terminal);
+        let started_at_ms = craic_agent::agent_history::unix_now_ms();
         self.ivars()
             .terminal_sessions
             .borrow_mut()
@@ -592,7 +593,8 @@ impl AppDelegate {
                 agent_title_locked: false,
                 agent_summary_requested: false,
                 agent_summary_in_flight: false,
-                agent_last_seen_ms: craic_agent::agent_history::unix_now_ms(),
+                agent_started_at_ms: started_at_ms,
+                agent_last_seen_ms: started_at_ms,
                 agent_history_id: None,
                 launch_cancellation,
                 view: terminal.clone(),

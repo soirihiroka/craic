@@ -564,6 +564,7 @@ struct NativeTerminalSession {
     agent_title_locked: bool,
     agent_summary_requested: bool,
     agent_summary_in_flight: bool,
+    agent_started_at_ms: i64,
     agent_last_seen_ms: i64,
     agent_history_id: Option<i64>,
     launch_cancellation: Option<WorkspaceCancellationToken>,

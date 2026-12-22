@@ -75,6 +75,7 @@ struct AgentListContextTarget {
 pub struct AgentList {
     pub root: gtk::Box,
     ctx: super::PageContext,
+    chat: std::rc::Weak<super::AgentChat>,
     codex_history: Arc<Mutex<Option<agent_history::CodexHistoryReader>>>,
     grok_history: Arc<Mutex<Option<agent_history::GrokHistoryReader>>>,
     history_status: gtk::Stack,
@@ -128,6 +129,7 @@ struct AgentHistoryLoad {
     selected_tags: Vec<String>,
     loaded_limit: usize,
     rows: Result<Vec<AgentSessionRow>, String>,
+    links: HashMap<u64, AgentSessionRow>,
     tags: Option<Vec<WorkspaceTag>>,
     warnings: Vec<String>,
 }

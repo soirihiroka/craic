@@ -82,13 +82,13 @@ where
                             Some(Event::SummaryFinished { identity, session_id, automatic, result })
                         });
                     }
-                    Command::LoadHistory { identity, request_id, workspace, query, tags, limit, cancellation } => {
+                    Command::LoadHistory { identity, request_id, workspace, query, tags, limit, live, cancellation } => {
                         let workspace_id = identity.workspace_id.clone();
                         let readers = history_readers.clone();
                         jobs.spawn(async move {
                             let task = tokio::task::spawn_blocking(move || {
                                 readers.lock().map_err(|_| "Agent history reader is unavailable".to_owned())?
-                                    .load(&workspace_id, &workspace, &query, &tags, limit)
+                                    .load(&workspace_id, &workspace, &query, &tags, limit, &live)
                             });
                             let result = tokio::select! {
                                 _ = cancellation.cancelled() => return None,

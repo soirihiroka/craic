@@ -13,6 +13,7 @@ impl CliHistory {
         query: &str,
         tags: &[String],
         limit: usize,
+        live: &[agent_history::LiveSession],
     ) -> Result<CliHistoryResult, String> {
         if self.workspace_id.as_deref() != Some(workspace_id) {
             *self = Self {
@@ -24,11 +25,7 @@ impl CliHistory {
         // GTK only imports native CLI history for local workspaces. In particular,
         // never mix the local OpenCode database into an SSH workspace's history.
         if access.provider.kind() != ProviderKind::Local {
-            return Ok(CliHistoryResult {
-                rows: Vec::new(),
-                tags: Vec::new(),
-                warnings: Vec::new(),
-            });
+            return Ok(CliHistoryResult::default());
         }
         let shell = access
             .provider
@@ -64,18 +61,14 @@ impl CliHistory {
         })();
         let key =
             agent_history::workspace_for_system_path(workspace_id, &access.workspace.root.absolute);
-        let history = agent_history::list_native_sessions(
+        agent_history::list_native_sessions(
             &key,
             limit,
             Some(query),
             tags,
+            live,
             codex.as_ref().map(Option::as_ref).map_err(Clone::clone),
             grok.as_ref().map(Option::as_ref).map_err(Clone::clone),
-        )?;
-        Ok(CliHistoryResult {
-            rows: history.rows,
-            tags: history.tags,
-            warnings: history.warnings,
-        })
+        )
     }
 }

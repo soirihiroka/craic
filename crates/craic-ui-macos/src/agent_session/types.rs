@@ -17,12 +17,7 @@ pub struct ThreadSummary {
     pub archived: bool,
 }
 
-#[derive(Debug)]
-pub struct CliHistoryResult {
-    pub rows: Vec<agent_history::AgentSessionRow>,
-    pub tags: Vec<agent_history::WorkspaceTag>,
-    pub warnings: Vec<String>,
-}
+pub use agent_history::NativeHistory as CliHistoryResult;
 
 #[derive(Debug)]
 pub enum Command {
@@ -64,6 +59,7 @@ pub enum Command {
         query: String,
         tags: Vec<String>,
         limit: usize,
+        live: Vec<agent_history::LiveSession>,
         cancellation: CancellationToken,
     },
     Reset,
